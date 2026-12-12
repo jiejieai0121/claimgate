@@ -1,0 +1,1 @@
+{"description":"MCP toolkit that gates agent claims against sources before publishing","license":"MIT","main":"src/claimGate.js","name":"claimgate","scripts":{"start":"node src/mcp-server.mjs","test":"node tests/test.mjs"},"type":"module","version":"1.0.0"}

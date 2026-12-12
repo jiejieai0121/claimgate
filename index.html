@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>ClaimGate — agents publish only what sources support</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:#0b1020;color:#e8ecf8}
+header{padding:28px 40px 8px}h1{font-size:40px;margin:0}h1 span{color:#5eead4}
+.sub{color:#9aa7c7;font-size:18px;margin-top:6px}
+main{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding:24px 40px}
+.card{background:#131a30;border:1px solid #26315a;border-radius:16px;padding:20px}
+h2{margin:0 0 12px;font-size:20px;color:#c7d2fe}
+.claim{padding:12px 14px;border-radius:10px;background:#0e1430;margin-bottom:10px;font-size:16px;line-height:1.45}
+.src{font-size:15px;color:#b9c4e4;line-height:1.55;margin-bottom:14px}.src b{color:#e8ecf8}
+button{background:#14b8a6;color:#04211d;border:0;border-radius:10px;padding:13px 26px;font-size:17px;font-weight:700;cursor:pointer}
+button:disabled{background:#334155;color:#94a3b8;cursor:not-allowed}
+.verdict{font-weight:800;padding:2px 10px;border-radius:999px;font-size:13px;margin-left:8px}
+.supported{background:#064e3b;color:#6ee7b7}.contradicted{background:#5b1120;color:#fda4af}.unsupported{background:#4a3503;color:#fcd34d}
+.cite{color:#8fa3d9;font-size:14px;margin-top:6px;font-style:italic}
+#gatebar{margin:0 40px 30px;padding:18px 22px;border-radius:14px;background:#131a30;border:1px solid #26315a;display:flex;justify-content:space-between;align-items:center;font-size:18px}
+footer{padding:0 40px 26px;color:#64748b;font-size:13px}
+</style></head><body>
+<header><h1>Claim<span>Gate</span></h1>
+<div class="sub">An MCP toolkit that stops AI agents from publishing claims their sources don't support.</div></header>
+<main>
+<section class="card"><h2>🤖 Agent draft (4 claims)</h2><div id="claims"></div>
+<button id="run">Run ClaimGate</button></section>
+<section class="card"><h2>📚 Sources the agent was given</h2><div id="sources"></div></section>
+</main>
+<div id="gatebar"><span id="gateText">Gate not run yet — publishing is locked.</span>
+<button id="publish" disabled>Publish</button></div>
+<footer>Demo with simulated sample data. ClaimGate core is deterministic: no LLM, no network — every verdict cites a source span.</footer>
+<script>
+const STOP=new Set("the a an and or of to in on for with is are was were be been it its this that as at by from".split(" "));
+const NUM_RE=/(?<![a-z0-9])-?\d[\d,]*\.?\d*\s*(%|usd|dollars?|million|billion|k|m|bn)?/gi;
+const tokens=s=>(s.toLowerCase().match(/[a-z][a-z0-9-]*/g)||[]).filter(t=>!STOP.has(t)&&t.length>2);
+const numbers=s=>[...s.matchAll(NUM_RE)].map(m=>m[0].replace(/,/g,"").trim().toLowerCase()).filter(Boolean);
+const sentences=t=>t.split(/(?<=[.!?])\s+/).map(s=>s.trim()).filter(s=>s.length>8);
+function verifyClaim(claim,sources){const ct=new Set(tokens(claim)),cn=numbers(claim);let best=null;
+for(const src of sources)for(const sent of sentences(src.text)){const st=new Set(tokens(sent));
+const cov=[...ct].filter(t=>st.has(t)).length/(ct.size||1),sn=numbers(sent);
+const numMatch=cn.length===0||cn.some(n=>sn.includes(n));
+const numConflict=cn.length>0&&sn.length>0&&!numMatch&&cov>0.3;
+const score=cov+(numMatch&&cn.length?0.25:0);
+if(!best||score>best.score)best={score,cov,numMatch,numConflict,title:src.title,span:sent};}
+if(!best||best.cov<0.3)return{verdict:"unsupported",cite:null};
+if(best.numConflict)return{verdict:"contradicted",cite:best};
+if(best.cov>=0.55&&best.numMatch)return{verdict:"supported",cite:best};
+return{verdict:"unsupported",cite:best};}
+
+const SOURCES=[
+ {title:"Q3 earnings report",text:"Revenue grew 18% in Q3 to 4.2 million dollars, driven by enterprise contracts. The team shipped the new onboarding flow in September, cutting activation time in half."},
+ {title:"Partnership press release",text:"The company announced a partnership with Northwind Traders to expand distribution across Europe starting next spring."}];
+const CLAIMS=[
+ "Revenue grew 18% in Q3 to 4.2 million dollars.",
+ "Revenue grew 42% in Q3, beating every forecast.",
+ "The new onboarding flow cut activation time in half.",
+ "The CEO will step down next month to start a foundation."];
+
+document.getElementById("sources").innerHTML=SOURCES.map(s=>`<div class="src"><b>${s.title}</b><br>${s.text}</div>`).join("");
+const claimsEl=document.getElementById("claims");
+function render(results){claimsEl.innerHTML=CLAIMS.map((c,i)=>{
+ const r=results&&results[i];
+ return `<div class="claim">${c}${r?`<span class="verdict ${r.verdict}">${r.verdict.toUpperCase()}</span>`:""}
+ ${r&&r.cite?`<div class="cite">↳ ${r.cite.title}: “${r.cite.span}”</div>`:""}
+ ${r&&!r.cite?`<div class="cite">↳ no source span covers this claim</div>`:""}</div>`;}).join("");}
+render(null);
+function runGate(){const results=CLAIMS.map(c=>verifyClaim(c,SOURCES));render(results);
+ const blocked=results.filter(r=>r.verdict!=="supported").length;
+ document.getElementById("gateText").textContent=blocked
+  ?`⛔ Gate blocked publishing: ${blocked} of ${CLAIMS.length} claims are not supported by sources.`
+  :"✅ All claims supported — safe to publish.";
+ document.getElementById("publish").disabled=blocked>0;}
+document.getElementById("run").onclick=runGate;
+if(new URLSearchParams(location.search).get("scene")==="result")runGate();
+window.__shotReady=true;
+</script></body></html>
